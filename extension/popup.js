@@ -44,7 +44,7 @@ saveBtn.addEventListener('click', () => {
   if (!currentTab) return;
 
   saveBtn.disabled = true;
-  statusDiv.textContent = "Saving to Jucite Desktop...";
+  statusDiv.textContent = "Saving to juCite Desktop...";
 
   const payload = {
     doi: detectedDoi,
@@ -66,7 +66,7 @@ saveBtn.addEventListener('click', () => {
     }
   })
   .catch(err => {
-    statusDiv.innerHTML = "❌ Error: Is Jucite running?";
+    statusDiv.innerHTML = "❌ Error: Is juCite running?";
     saveBtn.disabled = false;
   });
 });

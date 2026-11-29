@@ -1420,17 +1420,17 @@ function open_native_window(url::String; width::Int=1200, height::Int=800)
 end
 
 function launch_desktop_app()
-    println("🚀 Starting Jucite Core Engine on port 8080...")
+    println("🚀 Starting juCite Core Engine on port 8080...")
     init_db()
     load_or_fetch_style_catalog()
     
     @async serve(port=8080, cors=true, access_log=nothing)
     sleep(1.2)
     
-    println("🖥️ Launching Jucite Reference Manager Standalone Window...")
+    println("🖥️ Launching juCite Reference Manager Standalone Window...")
     open_native_window("http://127.0.0.1:8080/"; width=1200, height=800)
     
-    println("✅ Jucite Reference Manager is running!")
+    println("✅ juCite Reference Manager is running!")
     while true
         sleep(3600)
     end

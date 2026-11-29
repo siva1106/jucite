@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Jucite Connector",
+  "name": "juCite Connector",
   "version": "1.0",
-  "description": "Save academic papers directly to your local Jucite database.",
+  "description": "Save academic papers directly to your local juCite database.",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": ["http://127.0.0.1:8080/*"],
   "icons": {

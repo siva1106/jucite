@@ -4,7 +4,7 @@
   <link rel="icon" type="image/png" href="/assets/icon.png">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Jucite Reference Manager</title>
+  <title>juCite Reference Manager</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <style>
@@ -26,8 +26,8 @@
 <body class="text-sm font-sans h-screen flex flex-col" onclick="closeAllDropdowns(event)">
 <!-- JUCITE LOADING SPLASH SCREEN -->
   <div id="splash-screen" class="fixed inset-0 bg-white z-[9999] flex flex-col items-center justify-center transition-opacity duration-500">
-    <img src="/assets/logo.png" alt="Jucite Logo" class="h-56 w-auto object-contain animate-pulse mb-6 drop-shadow-md">
-    <div class="text-[#112558] font-extrabold text-2xl tracking-tight">Jucite Reference Manager</div>
+    <img src="/assets/logo.png" alt="juCite Logo" class="h-56 w-auto object-contain animate-pulse mb-6 drop-shadow-md">
+    <div class="text-[#112558] font-extrabold text-2xl tracking-tight">juCite Reference Manager</div>
   </div>
   <!-- HIDDEN IMPORT FILE INPUT -->
   <input type="file" id="importFileInput" accept=".json,.txt" class="hidden" onchange="handleImport(event)">
@@ -36,7 +36,7 @@
     
     <!-- CLEAN TRANSPARENT FULL LOGO -->
     <div class="mr-6 flex items-center select-none">
-      <img src="/assets/logo.png" alt="Jucite" class="h-10 w-auto object-contain mix-blend-multiply">
+      <img src="/assets/logo.png" alt="juCite" class="h-10 w-auto object-contain mix-blend-multiply">
     </div>
 
     <!-- MENUS (PROPORTIONED TO FIT THE TALLER BAR) -->
@@ -285,8 +285,8 @@
       <!-- Modal Header -->
       <div class="bg-slate-50 border-b border-slate-200 px-6 py-4 flex justify-between items-center">
         <div class="flex items-center gap-2.5">
-          <img src="/assets/logo.png" alt="Jucite" class="h-6 w-auto">
-          <h3 class="font-extrabold text-slate-800 text-base">How to Use Jucite Reference Manager</h3>
+          <img src="/assets/logo.png" alt="juCite" class="h-6 w-auto">
+          <h3 class="font-extrabold text-slate-800 text-base">How to Use juCite Reference Manager</h3>
         </div>
         <button onclick="closeHowToUseModal()" class="text-slate-400 hover:text-slate-600 font-bold text-xl leading-none">&times;</button>
       </div>
@@ -300,7 +300,7 @@
             <i class="fa-solid fa-plus-circle"></i> 1. Adding Papers to Your Library
           </h4>
           <ul class="list-disc pl-5 space-y-1.5">
-            <li><strong>1-Click Chrome Connector:</strong> Go to <em>Edit &gt; Preferences &gt; Cite</em> to install the Chrome extension. On any journal article or PDF tab, click the Jucite icon and hit <strong>Save to Jucite</strong>.</li>
+            <li><strong>1-Click Chrome Connector:</strong> Go to <em>Edit &gt; Preferences &gt; Cite</em> to install the Chrome extension. On any journal article or PDF tab, click the juCite icon and hit <strong>Save to juCite</strong>.</li>
             <li><strong>Magic Wand (DOI):</strong> Click the purple <i class="fa-solid fa-wand-magic-sparkles text-purple-600"></i> icon on the toolbar and paste any DOI to auto-fetch metadata and open-access PDFs.</li>
             <li><strong>Smart File Import:</strong> Go to <em>File &gt; Import...</em> to import a single PDF (auto-reads its DOI) or a <code>.txt</code> list of DOIs.</li>
           </ul>
@@ -327,7 +327,7 @@
           <ul class="list-disc pl-5 space-y-1.5">
             <li><strong>Link Account:</strong> Go to <em>Edit &gt; Preferences &gt; Sync</em> and click <strong>Link Google Drive Account</strong>. Once linked, click the green <i class="fa-solid fa-arrows-rotate text-emerald-500"></i> Sync icon anytime to back up your PDFs and metadata cards.</li>
             <li><strong>Invite Teammates:</strong> Create a <strong>Group Library</strong> (<i class="fa-solid fa-users text-blue-500"></i>), then click the <i class="fa-solid fa-user-plus text-blue-600"></i> icon next to the group name to invite a colleague via their Gmail address.</li>
-            <li><strong>Teammate Auto-Sync:</strong> When your colleague links their Google account in Jucite and clicks <strong>Sync</strong>, your shared group and all its papers will automatically appear in their sidebar!</li>
+            <li><strong>Teammate Auto-Sync:</strong> When your colleague links their Google account in juCite and clicks <strong>Sync</strong>, your shared group and all its papers will automatically appear in their sidebar!</li>
           </ul>
         </div>
 
@@ -337,8 +337,8 @@
             <i class="fa-solid fa-file-lines text-sky-600"></i> 4. Citing in Google Docs™
           </h4>
           <ul class="list-disc pl-5 space-y-1.5">
-            <li>Keep Jucite running on your computer while writing in Google Docs.</li>
-            <li>Open <strong>Extensions &gt; 📚 Jucite &gt; DOCS Plugin</strong> in Google Docs.</li>
+            <li>Keep juCite running on your computer while writing in Google Docs.</li>
+            <li>Open <strong>Extensions &gt; 📚 juCite &gt; DOCS Plugin</strong> in Google Docs.</li>
             <li>Click <strong>Document Preferences</strong> to search 10,000+ citation styles (APA, IEEE, Vancouver Superscript, Nature, etc.).</li>
             <li>Use <strong>Add/Edit Citation</strong> to insert citations inline, and <strong>Update Bibliography</strong> to automatically generate, number, and clean up your References list.</li>
           </ul>
@@ -360,21 +360,21 @@
       <!-- Top Brand Header -->
       <div class="bg-slate-50 border-b border-slate-200 px-6 py-5 text-center relative">
         <button onclick="closeAboutModal()" class="absolute top-3.5 right-4 text-slate-400 hover:text-slate-600 font-bold text-xl leading-none">&times;</button>
-        <img src="/assets/logo.png" alt="Jucite Logo" class="h-16 w-auto mx-auto mb-2 object-contain mix-blend-multiply">
-        <h3 class="font-extrabold text-[#112558] text-lg tracking-tight">Jucite Reference Manager</h3>
+        <img src="/assets/logo.png" alt="juCite Logo" class="h-16 w-auto mx-auto mb-2 object-contain mix-blend-multiply">
+        <h3 class="font-extrabold text-[#112558] text-lg tracking-tight">juCite Reference Manager</h3>
         <div class="text-[11px] font-bold text-indigo-600 mt-0.5">Version 1.0</div>
       </div>
 
       <!-- Zotero-Style About Narrative -->
       <div class="p-6 text-xs text-slate-600 leading-relaxed space-y-3 select-text">
         <p>
-          <strong>Jucite</strong> is a modern research tool that helps you collect, organize, and analyze research and share it in a variety of ways.
+          <strong>juCite</strong> is a modern research tool that helps you collect, organize, and analyze research and share it in a variety of ways.
         </p>
         <p>
-          Jucite includes the best parts of classic reference manager software — the ability to store author, title, and publication fields and to format that information across thousands of citation styles — and the best aspects of modern software and web applications, such as the ability to organize, tag, collaborate in group libraries, and search in advanced ways.
+          juCite includes the best parts of classic reference manager software — the ability to store author, title, and publication fields and to format that information across thousands of citation styles — and the best aspects of modern software and web applications, such as the ability to organize, tag, collaborate in group libraries, and search in advanced ways.
         </p>
         <p>
-          Jucite interacts seamlessly with online resources: when you are viewing an article, book, or other object on the web, it can automatically extract and save complete bibliographic references and full-text PDFs. Jucite effortlessly transmits information to and from other web services and word processors, and it runs both with cloud synchronization and offline on your personal devices.
+          juCite interacts seamlessly with online resources: when you are viewing an article, book, or other object on the web, it can automatically extract and save complete bibliographic references and full-text PDFs. juCite effortlessly transmits information to and from other web services and word processors, and it runs both with cloud synchronization and offline on your personal devices.
         </p>
 
         <div class="pt-3">
@@ -408,7 +408,7 @@
         <input type="hidden" id="shareGroupName" value="">
         
         <p class="text-xs text-slate-500 mb-4 leading-relaxed">
-          Enter your teammate's Google Gmail address. They will automatically receive access inside their Jucite app!
+          Enter your teammate's Google Gmail address. They will automatically receive access inside their juCite app!
         </p>
 
         <label class="font-bold text-slate-600 uppercase block mb-1 text-[10px]">Teammate Email</label>
@@ -502,7 +502,7 @@
         <div id="pref-tab-cite" class="hidden">
           <h3 class="font-bold text-slate-700 text-sm mb-1">Browser Connectors</h3>
           <p class="text-xs text-slate-500 mb-4 leading-relaxed">
-            Install browser connectors to save papers, DOIs, and PDFs directly to Jucite, and to enable the Google Docs integration.
+            Install browser connectors to save papers, DOIs, and PDFs directly to juCite, and to enable the Google Docs integration.
           </p>
 
           <div class="space-y-3">
@@ -836,7 +836,7 @@
       
       modal.classList.remove('hidden');
       prog.style.width = "10%";
-      text.innerText = "Connecting to Jucite Sync Engine...";
+      text.innerText = "Connecting to juCite Sync Engine...";
 
       // Call the Julia Google Drive Sync API!
       fetch('/api/sync/drive')
@@ -960,7 +960,7 @@ document.getElementById('groups-list').innerHTML = cols.filter(c => c.is_group =
              alert("Failed to create folder. Name might already exist.");
            }
         })
-        .catch(err => console.error("Network error connecting to Jucite."));
+        .catch(err => console.error("Network error connecting to juCite."));
       }
     };
     function openPreferencesModal() { document.getElementById('prefsModal').classList.remove('hidden'); }
