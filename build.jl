@@ -1,13 +1,13 @@
 using Pkg
 
-println("🧹 Building clean, relocatable Project.toml & Manifest.toml (No Blink/WebIO)...")
+println("🧹 Building clean, relocatable Project.toml & Manifest.toml...")
 rm("Manifest.toml"; force=true)
 
 write("Project.toml", """
 name = "Jucite"
 uuid = "d4e8a1b2-9c3f-4a5e-8b7d-2f1e3c4b5a6d"
 authors = ["RectoPress"]
-version = "1.0.2"
+version = "1.0.3"
 """)
 
 pkgs = [
@@ -26,11 +26,13 @@ Pkg.activate()
 Pkg.add("PackageCompiler")
 using PackageCompiler
 
-println("🚀 Compiling Jucite Julia Engine into Relocatable Machine Code...")
+println("🚀 Fast-Compiling juCite Engine (Incremental Single-Thread Safe Mode)...")
 
 create_app(".", "JuciteApp";
     executables = ["Jucite" => "julia_main"],
     force = true,
+    incremental = true,
+    sysimage_build_args = `-O1 --threads=1`,
     include_lazy_artifacts = true
 )
 

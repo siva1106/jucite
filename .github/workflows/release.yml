@@ -14,6 +14,7 @@ jobs:
   build-linux:
     name: Build Linux (.AppImage)
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -52,7 +53,7 @@ jobs:
           
           cat << 'DESKTOP' > AppDir/Jucite.desktop
           [Desktop Entry]
-          Name=Jucite
+          Name=juCite
           Exec=Jucite
           Icon=jucite
           Type=Application
@@ -73,6 +74,7 @@ jobs:
   build-windows:
     name: Build Windows (.exe)
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -90,12 +92,12 @@ jobs:
         run: |
           $iss = @"
           [Setup]
-          AppName=Jucite Reference Manager
-          AppVersion=1.0.2
+          AppName=juCite Reference Manager
+          AppVersion=1.0.3
           AppPublisher=RectoPress
           AppPublisherURL=https://rectopress.com/
-          DefaultDirName={autopf}\Jucite
-          DefaultGroupName=Jucite Reference Manager
+          DefaultDirName={autopf}\juCite
+          DefaultGroupName=juCite Reference Manager
           OutputDir=.
           OutputBaseFilename=Jucite-Windows-Setup
           Compression=lzma2
@@ -106,11 +108,11 @@ jobs:
           Source: "JuciteApp\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
           [Icons]
-          Name: "{group}\Jucite Reference Manager"; Filename: "{app}\bin\Jucite.exe"
-          Name: "{autodesktop}\Jucite Reference Manager"; Filename: "{app}\bin\Jucite.exe"
+          Name: "{group}\juCite Reference Manager"; Filename: "{app}\bin\Jucite.exe"
+          Name: "{autodesktop}\juCite Reference Manager"; Filename: "{app}\bin\Jucite.exe"
 
           [Run]
-          Filename: "{app}\bin\Jucite.exe"; Description: "Launch Jucite Reference Manager"; Flags: nowait postinstall skipifsilent
+          Filename: "{app}\bin\Jucite.exe"; Description: "Launch juCite Reference Manager"; Flags: nowait postinstall skipifsilent
           "@
           $iss | Out-File -Encoding ASCII installer.iss
           iscc installer.iss
@@ -124,7 +126,9 @@ jobs:
   # 3. MACOS SINGLE FILE: Jucite-macOS.dmg
   build-macos:
     name: Build macOS (.dmg)
-    runs-on: macos-latest
+    runs-on: macos-13
+    timeout-minutes: 25
+    continue-on-error: true
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -139,20 +143,20 @@ jobs:
 
       - name: Package as Native macOS .dmg
         run: |
-          mkdir -p "Jucite.app/Contents/MacOS"
-          mkdir -p "Jucite.app/Contents/Resources"
-          cp -r JuciteApp/* "Jucite.app/Contents/Resources/"
+          mkdir -p "juCite.app/Contents/MacOS"
+          mkdir -p "juCite.app/Contents/Resources"
+          cp -r JuciteApp/* "juCite.app/Contents/Resources/"
           
-          cat << 'MACRUN' > "Jucite.app/Contents/MacOS/Jucite"
+          cat << 'MACRUN' > "juCite.app/Contents/MacOS/Jucite"
           #!/bin/bash
           DIR="$(cd "$(dirname "$0")/../Resources/bin" && pwd)"
           export JULIA_DEPOT_PATH="$(cd "$(dirname "$0")/../Resources/share/julia" && pwd)"
           cd "$DIR"
           exec "./Jucite"
           MACRUN
-          chmod +x "Jucite.app/Contents/MacOS/Jucite"
+          chmod +x "juCite.app/Contents/MacOS/Jucite"
           
-          cat << 'PLIST' > "Jucite.app/Contents/Info.plist"
+          cat << 'PLIST' > "juCite.app/Contents/Info.plist"
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -162,16 +166,16 @@ jobs:
               <key>CFBundleIdentifier</key>
               <string>com.rectopress.jucite</string>
               <key>CFBundleName</key>
-              <string>Jucite Reference Manager</string>
+              <string>juCite Reference Manager</string>
               <key>CFBundleVersion</key>
-              <string>1.0.2</string>
+              <string>1.0.3</string>
               <key>CFBundlePackageType</key>
               <string>APPL</string>
           </dict>
           </plist>
           PLIST
           
-          hdiutil create -volname "Jucite Reference Manager" -srcfolder "Jucite.app" -ov -format UDZO Jucite-macOS.dmg
+          hdiutil create -volname "juCite Reference Manager" -srcfolder "juCite.app" -ov -format UDZO Jucite-macOS.dmg
 
       - name: Save macOS Installer Artifact
         uses: actions/upload-artifact@v4
@@ -179,24 +183,23 @@ jobs:
           name: Jucite-macOS-DMG
           path: Jucite-macOS.dmg
 
-  # 4. PUBLISH ALL 3 INSTALLERS TOGETHER IN ONE ATOMIC RELEASE
+  # 4. PUBLISH ALL BUILT INSTALLERS TO GITHUB RELEASES
   publish-release:
-    name: Publish All 3 Installers to Release
+    name: Publish Installers to Release
     needs: [build-linux, build-windows, build-macos]
+    if: always()
     runs-on: ubuntu-22.04
     steps:
-      - name: Download All 3 Compiled Installers
+      - name: Download All Compiled Installers
         uses: actions/download-artifact@v4
         with:
           path: release_files
           merge-multiple: true
 
-      - name: Publish Single Release with All 3 OS Installers
+      - name: Publish Single Release with All OS Installers
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "v1.0.2"
-          name: "Jucite Reference Manager v1.0.2 (Linux, Windows, macOS)"
+          tag_name: "v1.0.3"
+          name: "juCite Reference Manager v1.0.3"
           files: |
-            release_files/Jucite-Linux-x86_64.AppImage
-            release_files/Jucite-Windows-Setup.exe
-            release_files/Jucite-macOS.dmg
+            release_files/*
