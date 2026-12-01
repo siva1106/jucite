@@ -279,7 +279,7 @@ jobs:
       - name: Publish Single Release with All OS Installers
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "v1.0.5"
-          name: "juCite Reference Manager v1.0.5 (Windows .exe, Fedora .rpm, Ubuntu .deb, macOS .dmg)"
+          tag_name: ${{ github.ref_name }}
+          name: "juCite Reference Manager ${{ github.ref_name }} (Windows .exe, Fedora .rpm, Ubuntu .deb, macOS .dmg)"
           files: |
             release_files/*
