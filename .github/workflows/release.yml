@@ -93,7 +93,7 @@ jobs:
           $iss = @"
           [Setup]
           AppName=juCite Reference Manager
-          AppVersion=1.0.3
+          AppVersion=1.0.4
           AppPublisher=RectoPress
           AppPublisherURL=https://rectopress.com/
           DefaultDirName={autopf}\juCite
@@ -168,7 +168,7 @@ jobs:
               <key>CFBundleName</key>
               <string>juCite Reference Manager</string>
               <key>CFBundleVersion</key>
-              <string>1.0.3</string>
+              <string>1.0.4</string>
               <key>CFBundlePackageType</key>
               <string>APPL</string>
           </dict>
@@ -199,7 +199,7 @@ jobs:
       - name: Publish Single Release with All OS Installers
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "v1.0.3"
-          name: "juCite Reference Manager v1.0.3"
+          tag_name: "v1.0.4"
+          name: "juCite Reference Manager v1.0.4"
           files: |
             release_files/*
