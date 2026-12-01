@@ -86,7 +86,7 @@ jobs:
           # 2. Build Fedora/RHEL .rpm Installer
           fpm -s dir -t rpm -n jucite -v 1.0.5 --architecture x86_64 \
               --description "juCite Reference Manager" \
-              -C pkg_root opt usr -p juCite-Linux-x86_64.rpm
+              -p juCite-Linux-x86_64.rpm -C pkg_root opt usr
 
           # 3. Build Universal .AppImage
           mkdir -p AppDir/usr
