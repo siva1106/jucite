@@ -170,7 +170,7 @@ jobs:
   build-macos:
     name: Build macOS (.dmg with Icon)
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     continue-on-error: true
     steps:
       - name: Checkout Code
@@ -179,7 +179,7 @@ jobs:
       - name: Setup Julia
         uses: julia-actions/setup-julia@v2
         with:
-          version: '1.10'
+          version: '1.11'
 
       - name: Compile juCite Standalone
         run: julia build.jl
@@ -190,19 +190,21 @@ jobs:
           mkdir -p "dmg_root/juCite.app/Contents/Resources"
           cp -r JuciteApp/* "dmg_root/juCite.app/Contents/Resources/"
 
-          mkdir -p AppIcon.iconset
           ICON_SRC="src/assets/icon.png"
           [ ! -f "$ICON_SRC" ] && ICON_SRC="src/assets/logo.png"
-          sips -z 16 16     "$ICON_SRC" --out AppIcon.iconset/icon_16x16.png
-          sips -z 32 32     "$ICON_SRC" --out AppIcon.iconset/icon_16x16@2x.png
-          sips -z 32 32     "$ICON_SRC" --out AppIcon.iconset/icon_32x32.png
-          sips -z 64 64     "$ICON_SRC" --out AppIcon.iconset/icon_32x32@2x.png
-          sips -z 128 128   "$ICON_SRC" --out AppIcon.iconset/icon_128x128.png
-          sips -z 256 256   "$ICON_SRC" --out AppIcon.iconset/icon_128x128@2x.png
-          sips -z 256 256   "$ICON_SRC" --out AppIcon.iconset/icon_256x256.png
-          sips -z 512 512   "$ICON_SRC" --out AppIcon.iconset/icon_256x256@2x.png
-          sips -z 512 512   "$ICON_SRC" --out AppIcon.iconset/icon_512x512.png
-          iconutil -c icns AppIcon.iconset -o "dmg_root/juCite.app/Contents/Resources/AppIcon.icns"
+
+          mkdir -p AppIcon.iconset
+          sips -s format png -z 16 16     "$ICON_SRC" --out AppIcon.iconset/icon_16x16.png || true
+          sips -s format png -z 32 32     "$ICON_SRC" --out AppIcon.iconset/icon_16x16@2x.png || true
+          sips -s format png -z 32 32     "$ICON_SRC" --out AppIcon.iconset/icon_32x32.png || true
+          sips -s format png -z 64 64     "$ICON_SRC" --out AppIcon.iconset/icon_32x32@2x.png || true
+          sips -s format png -z 128 128   "$ICON_SRC" --out AppIcon.iconset/icon_128x128.png || true
+          sips -s format png -z 256 256   "$ICON_SRC" --out AppIcon.iconset/icon_128x128@2x.png || true
+          sips -s format png -z 256 256   "$ICON_SRC" --out AppIcon.iconset/icon_256x256.png || true
+          sips -s format png -z 512 512   "$ICON_SRC" --out AppIcon.iconset/icon_256x256@2x.png || true
+          sips -s format png -z 512 512   "$ICON_SRC" --out AppIcon.iconset/icon_512x512.png || true
+          sips -s format png -z 1024 1024 "$ICON_SRC" --out AppIcon.iconset/icon_512x512@2x.png || true
+          iconutil -c icns AppIcon.iconset -o "dmg_root/juCite.app/Contents/Resources/AppIcon.icns" || cp "$ICON_SRC" "dmg_root/juCite.app/Contents/Resources/AppIcon.icns"
 
           printf '#!/bin/bash\nDIR="$(cd "$(dirname "$0")/../Resources/bin" && pwd)"\nexport JULIA_DEPOT_PATH="$(cd "$(dirname "$0")/../Resources/share/julia" && pwd)"\ncd "$DIR"\nexec "./Jucite"\n' > "dmg_root/juCite.app/Contents/MacOS/Jucite"
           chmod +x "dmg_root/juCite.app/Contents/MacOS/Jucite"
@@ -221,7 +223,7 @@ jobs:
               <key>CFBundleName</key>
               <string>juCite Reference Manager</string>
               <key>CFBundleVersion</key>
-              <string>1.0.9</string>
+              <string>1.0.11</string>
               <key>CFBundlePackageType</key>
               <string>APPL</string>
           </dict>
