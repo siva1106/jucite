@@ -1390,6 +1390,34 @@ function open_native_window(url::String; width::Int=1200, height::Int=800)
     end
 end
 
+function open_native_window(url::String; width::Int=1200, height::Int=800)
+    profile_dir = joinpath(homedir(), "Jucite_Workspace", "window_profile")
+    mkpath(profile_dir)
+    if Sys.iswindows()
+        try
+            run(`cmd /c start "" msedge --app=$url --user-data-dir=$profile_dir --window-size=$width,$height`, wait=false)
+            return
+        catch
+        end
+        run(`cmd /c start "" "$url"`, wait=false)
+    elseif Sys.isapple()
+        chrome_mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        if isfile(chrome_mac)
+            run(`$chrome_mac --app=$url --user-data-dir=$profile_dir --window-size=$width,$height`, wait=false)
+        else
+            run(`open $url`, wait=false)
+        end
+    else
+        for browser in ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"]
+            if Sys.which(browser) !== nothing
+                run(`$browser --app=$url --user-data-dir=$profile_dir --class=juCite --window-size=$width,$height`, wait=false)
+                return
+            end
+        end
+        run(`xdg-open $url`, wait=false)
+    end
+end
+
 function launch_desktop_app()
     println("🚀 Starting juCite Core Engine on port 8080...")
     init_db()
@@ -1420,9 +1448,15 @@ Base.@ccallable function julia_main()::Cint
         exe_src = joinpath(Sys.BINDIR, "src")
         opt_src = "/opt/jucite/bin/src"
         bundled_src = isdir(exe_src) ? exe_src : (isdir(opt_src) ? opt_src : joinpath(pwd(), "src"))
+        target_src = joinpath(user_workspace, "src")
         
-        if isdir(bundled_src) && abspath(bundled_src) != abspath(joinpath(user_workspace, "src"))
-            cp(bundled_src, joinpath(user_workspace, "src"); force=true)
+        if isdir(bundled_src) && abspath(bundled_src) != abspath(target_src)
+            # Ensure target_src is writable before copying (fixes AppImage/RPM read-only permission crash!)
+            if isdir(target_src)
+                try run(`chmod -R u+w $target_src`) catch end
+            end
+            cp(bundled_src, target_src; force=true)
+            try run(`chmod -R u+w $target_src`) catch end
         end
         
         cd(user_workspace)

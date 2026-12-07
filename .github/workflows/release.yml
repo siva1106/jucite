@@ -32,16 +32,18 @@ jobs:
       - name: Compile juCite Standalone
         run: julia build.jl
 
-      - name: Build Native Ubuntu (.deb) and Fedora (.rpm) Installers with Official Icon
+      - name: Build Native Ubuntu (.deb) and Fedora (.rpm) Installers with Official Icon & AppStream XML
         run: |
           mkdir -p pkg_root/DEBIAN
           mkdir -p pkg_root/opt/jucite
           mkdir -p pkg_root/usr/share/applications
+          mkdir -p pkg_root/usr/share/metainfo
           mkdir -p pkg_root/usr/share/pixmaps
           mkdir -p pkg_root/usr/share/icons/hicolor/256x256/apps
           mkdir -p pkg_root/usr/bin
 
           cp -r JuciteApp/* pkg_root/opt/jucite/
+          chmod -R 755 pkg_root/opt/jucite
           ICON_FILE="src/assets/icon.png"
           [ ! -f "$ICON_FILE" ] && ICON_FILE="src/assets/logo.png"
 
@@ -52,25 +54,41 @@ jobs:
           printf '#!/bin/sh\nexport JULIA_DEPOT_PATH="/opt/jucite/share/julia"\ncd "/opt/jucite/bin"\nexec "./Jucite" "$@"\n' > pkg_root/usr/bin/jucite
           chmod +x pkg_root/usr/bin/jucite
 
-          printf '[Desktop Entry]\nName=juCite Reference Manager\nComment=Citations, Simplified - Academic Reference Manager\nExec=/usr/bin/jucite\nIcon=/opt/jucite/jucite.png\nTerminal=false\nType=Application\nCategories=Education;Science;Office;\nStartupWMClass=juCite\n' > pkg_root/usr/share/applications/jucite.desktop
+          printf '[Desktop Entry]\nName=juCite Reference Manager\nComment=Citations, Simplified - Academic Reference Manager\nExec=/usr/bin/jucite\nIcon=jucite\nTerminal=false\nType=Application\nCategories=Education;Science;Office;\nStartupWMClass=juCite\n' > pkg_root/usr/share/applications/jucite.desktop
           chmod +x pkg_root/usr/share/applications/jucite.desktop
 
-          printf 'Package: jucite\nVersion: 1.0.7\nSection: science\nPriority: optional\nArchitecture: amd64\nMaintainer: RectoPress <rectopress@gmail.com>\nHomepage: https://rectopress.com/\nDescription: juCite Reference Manager - Academic Reference and Citation Suite\n' > pkg_root/DEBIAN/control
+          # Add Fedora/GNOME AppStream MetaInfo XML so GNOME Software shows full details & icon!
+          cat << 'METAINFO' > pkg_root/usr/share/metainfo/jucite.appdata.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <component type="desktop-application">
+            <id>jucite.desktop</id>
+            <metadata_license>CC0-1.0</metadata_license>
+            <project_license>MIT</project_license>
+            <name>juCite Reference Manager</name>
+            <summary>Citations, Simplified - Academic Reference Manager</summary>
+            <description>
+              <p>juCite is a modern research tool that helps you collect, organize, and analyze research and share it in a variety of ways across 10,000+ citation styles.</p>
+            </description>
+            <launchable type="desktop-id">jucite.desktop</launchable>
+            <url type="homepage">https://rectopress.com/</url>
+            <developer_name>RectoPress</developer_name>
+          </component>
+          METAINFO
 
-          # 1. Build Ubuntu/Debian .deb Installer
+          printf 'Package: jucite\nVersion: 1.0.9\nSection: science\nPriority: optional\nArchitecture: amd64\nMaintainer: RectoPress <rectopress@gmail.com>\nHomepage: https://rectopress.com/\nDescription: juCite Reference Manager - Academic Reference and Citation Suite\n' > pkg_root/DEBIAN/control
+
           dpkg-deb --build pkg_root juCite-Linux-amd64.deb
 
-          # 2. Build Fedora/RHEL .rpm Installer (with RectoPress URL & License!)
-          fpm -s dir -t rpm -n jucite -v 1.0.7 --architecture x86_64 \
+          fpm -s dir -t rpm -n jucite -v 1.0.9 --architecture x86_64 \
               --url "https://rectopress.com/" \
               --license "MIT" \
               --vendor "RectoPress" \
               --description "juCite Reference Manager - Academic Reference and Citation Suite" \
               -p juCite-Linux-x86_64.rpm -C pkg_root opt usr
 
-          # 3. Build Universal .AppImage
           mkdir -p AppDir/usr
           cp -r JuciteApp/* AppDir/usr/
+          chmod -R 755 AppDir/usr
           cp "$ICON_FILE" AppDir/jucite.png
           cp "$ICON_FILE" AppDir/.DirIcon
           printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "${0}")")"\nexport JULIA_DEPOT_PATH="$HERE/usr/share/julia"\ncd "$HERE/usr/bin"\nexec "./Jucite" "$@"\n' > AppDir/AppRun
@@ -117,7 +135,7 @@ jobs:
           $iss = @"
           [Setup]
           AppName=juCite Reference Manager
-          AppVersion=1.0.7
+          AppVersion=1.0.9
           AppPublisher=RectoPress
           AppPublisherURL=https://rectopress.com/
           DefaultDirName={autopf}\juCite
@@ -203,7 +221,7 @@ jobs:
               <key>CFBundleName</key>
               <string>juCite Reference Manager</string>
               <key>CFBundleVersion</key>
-              <string>1.0.7</string>
+              <string>1.0.9</string>
               <key>CFBundlePackageType</key>
               <string>APPL</string>
           </dict>
