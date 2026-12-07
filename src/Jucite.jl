@@ -1390,68 +1390,45 @@ function open_native_window(url::String; width::Int=1200, height::Int=800)
     end
 end
 
-
 function launch_desktop_app()
     println("🚀 Starting juCite Core Engine on port 8080...")
     init_db()
     load_or_fetch_style_catalog()
     
-    @async serve(port=8080, cors=true, access_log=nothing)
+    @async begin
+        try
+            serve(port=8080, cors=true, access_log=nothing)
+        catch
+        end
+    end
     sleep(1.5)
     
-    println("🖥️ Launching juCite Reference Manager Standalone Window...")
+    println("🖥️ Launching juCite Reference Manager Window...")
     open_native_window("http://127.0.0.1:8080/"; width=1200, height=800)
     
-    println("✅ juCite Reference Manager is running! (Keep this process open while using juCite)")
-    # Keep the compiled app alive indefinitely without throwing MethodError!
-    wait(Condition())
+    println("✅ juCite Reference Manager is running!")
+    while true
+        sleep(3600)
+    end
 end
 
 Base.@ccallable function julia_main()::Cint
     try
-        # 1. Create a writable workspace in the user's Home folder (never uses @__DIR__!)
         user_workspace = joinpath(homedir(), "Jucite_Workspace")
         mkpath(user_workspace)
         
-        # 2. Copy bundled 'src' (HTML + Logos) from Sys.BINDIR into user_workspace
         exe_src = joinpath(Sys.BINDIR, "src")
-        local_src = joinpath(pwd(), "src")
-        bundled_src = isdir(exe_src) ? exe_src : local_src
+        opt_src = "/opt/jucite/bin/src"
+        bundled_src = isdir(exe_src) ? exe_src : (isdir(opt_src) ? opt_src : joinpath(pwd(), "src"))
+        
         if isdir(bundled_src) && abspath(bundled_src) != abspath(joinpath(user_workspace, "src"))
             cp(bundled_src, joinpath(user_workspace, "src"); force=true)
         end
         
-        # 3. Auto-install the official juCite Icon into the Linux Application Menu (like Zotero!)
-        if Sys.islinux()
-            try
-                apps_dir = joinpath(homedir(), ".local", "share", "applications")
-                mkpath(apps_dir)
-                icon_path = joinpath(user_workspace, "src", "assets", "icon.png")
-                if !isfile(icon_path)
-                    icon_path = joinpath(user_workspace, "src", "assets", "logo.png")
-                end
-                appimage_path = get(ENV, "APPIMAGE", joinpath(Sys.BINDIR, "Jucite"))
-                desktop_entry = """[Desktop Entry]
-Name=juCite Reference Manager
-Comment=Citations, Simplified - Academic Reference Manager
-Exec="$appimage_path" --appimage-extract-and-run
-Icon=$icon_path
-Terminal=false
-Type=Application
-Categories=Education;Science;Office;
-StartupWMClass=juCite
-"""
-                write(joinpath(apps_dir, "jucite.desktop"), desktop_entry)
-                chmod(joinpath(apps_dir, "jucite.desktop"), 0o755)
-            catch
-            end
-        end
-        
-        # 4. Run inside the writable workspace
         cd(user_workspace)
         launch_desktop_app()
     catch e
-        println("❌ Fatal Startup Error: ", e)
+        println("❌ Startup Error: ", e)
     end
     return 0
 end
