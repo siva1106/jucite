@@ -1365,32 +1365,6 @@ end
 end
 
 function open_native_window(url::String; width::Int=1200, height::Int=800)
-    if Sys.iswindows()
-        try
-            run(`cmd /c start "" msedge --app=$url --window-size=$width,$height`, wait=false)
-            return
-        catch
-        end
-        run(`cmd /c start "" "$url"`, wait=false)
-    elseif Sys.isapple()
-        chrome_mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-        if isfile(chrome_mac)
-            run(`$chrome_mac --app=$url --window-size=$width,$height`, wait=false)
-        else
-            run(`open $url`, wait=false)
-        end
-    else
-        for browser in ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"]
-            if Sys.which(browser) !== nothing
-                run(`$browser --app=$url --window-size=$width,$height`, wait=false)
-                return
-            end
-        end
-        run(`xdg-open $url`, wait=false)
-    end
-end
-
-function open_native_window(url::String; width::Int=1200, height::Int=800)
     profile_dir = joinpath(homedir(), "Jucite_Workspace", "window_profile")
     mkpath(profile_dir)
     if Sys.iswindows()
@@ -1451,7 +1425,6 @@ Base.@ccallable function julia_main()::Cint
         target_src = joinpath(user_workspace, "src")
         
         if isdir(bundled_src) && abspath(bundled_src) != abspath(target_src)
-            # Ensure target_src is writable before copying (fixes AppImage/RPM read-only permission crash!)
             if isdir(target_src)
                 try run(`chmod -R u+w $target_src`) catch end
             end
@@ -1468,4 +1441,3 @@ Base.@ccallable function julia_main()::Cint
 end
 
 end # End of module Jucite
-
