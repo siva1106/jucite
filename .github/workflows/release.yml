@@ -75,11 +75,11 @@ jobs:
           </component>
           METAINFO
 
-          printf 'Package: jucite\nVersion: 1.0.9\nSection: science\nPriority: optional\nArchitecture: amd64\nMaintainer: RectoPress <rectopress@gmail.com>\nHomepage: https://rectopress.com/\nDescription: juCite Reference Manager - Academic Reference and Citation Suite\n' > pkg_root/DEBIAN/control
+          printf 'Package: jucite\nVersion: 1.0.12\nSection: science\nPriority: optional\nArchitecture: amd64\nMaintainer: RectoPress <rectopress@gmail.com>\nHomepage: https://rectopress.com/\nDescription: juCite Reference Manager - Academic Reference and Citation Suite\n' > pkg_root/DEBIAN/control
 
           dpkg-deb --build pkg_root juCite-Linux-amd64.deb
 
-          fpm -s dir -t rpm -n jucite -v 1.0.9 --architecture x86_64 \
+          fpm -s dir -t rpm -n jucite -v 1.0.12 --architecture x86_64 \
               --url "https://rectopress.com/" \
               --license "MIT" \
               --vendor "RectoPress" \
@@ -135,7 +135,7 @@ jobs:
           $iss = @"
           [Setup]
           AppName=juCite Reference Manager
-          AppVersion=1.0.9
+          AppVersion=1.0.12
           AppPublisher=RectoPress
           AppPublisherURL=https://rectopress.com/
           DefaultDirName={autopf}\juCite
@@ -223,7 +223,7 @@ jobs:
               <key>CFBundleName</key>
               <string>juCite Reference Manager</string>
               <key>CFBundleVersion</key>
-              <string>1.0.11</string>
+              <string>1.0.12</string>
               <key>CFBundlePackageType</key>
               <string>APPL</string>
           </dict>

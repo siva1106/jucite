@@ -1,4 +1,5 @@
 module Jucite
+using Sockets
 
 using Logging
 
@@ -143,18 +144,6 @@ function sync_to_google_drive(access_token::String="")
         "message" => "Synced $pdf_count PDFs successfully!",
         "backup_path" => drive_root
     )
-end
-
-# ======================================================
-# --- GOOGLE DRIVE CLOUD SYNC API ---
-# ======================================================
-
-@route ["OPTIONS"] "/api/sync/drive" function(req::HTTP.Request)
-    return HTTP.Response(200, [
-        "Access-Control-Allow-Origin" => "*",
-        "Access-Control-Allow-Methods" => "GET, OPTIONS",
-        "Access-Control-Allow-Headers" => "*"
-    ], "")
 end
 
 # ======================================================
@@ -312,6 +301,340 @@ function delete_orphaned_drive_files(folder_id::String, active_filenames::Vector
     catch e
         println("⚠️ Failed to delete orphaned files: ", e)
     end
+end
+
+# ======================================================
+# --- GOOGLE DRIVE OAUTH2 LINKAGE ENGINE ---
+# ======================================================
+
+const TOKEN_FILE = "google_tokens.json"
+
+# ======================================================
+# --- LOAD CREDENTIALS SAFELY FROM SECRETS.JSON ---
+# ======================================================
+
+const SECRETS_FILE = "secrets.json"
+
+function get_oauth_credentials()
+    if isfile(SECRETS_FILE)
+        try
+            data = JSON3.read(read(SECRETS_FILE, String))
+            return (String(data.client_id), String(data.client_secret))
+        catch e
+            println("⚠️ Error reading secrets.json")
+        end
+    end
+    # Fallback if file doesn't exist
+    return ("HIDDEN_FOR_GITHUB", "HIDDEN_FOR_GITHUB")
+end
+
+const (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET) = get_oauth_credentials()
+
+# 1. NEW BACKGROUND REFRESHER ENGINE
+function get_valid_access_token()
+    if !isfile(TOKEN_FILE) return "" end
+    
+    data = JSON3.read(read(TOKEN_FILE, String))
+    access_token = haskey(data, :access_token) ? String(data.access_token) : ""
+    refresh_token = haskey(data, :refresh_token) ? String(data.refresh_token) : ""
+    expires_at = haskey(data, :expires_at) ? Float64(data.expires_at) : 0.0
+    
+    # If the token is still valid for at least 60 more seconds, use it!
+    if time() < (expires_at - 60)
+        return access_token
+    end
+    
+    # If it expired, silently fetch a new one using the Refresh Token!
+    if !isempty(refresh_token)
+        println("🔄 Access Token expired. Auto-refreshing silently in background...")
+        url = "https://oauth2.googleapis.com/token"
+        payload = Dict(
+            "client_id" => GOOGLE_CLIENT_ID,
+            "client_secret" => GOOGLE_CLIENT_SECRET,
+            "refresh_token" => refresh_token,
+            "grant_type" => "refresh_token"
+        )
+        try
+            res = HTTP.post(url, ["Content-Type" => "application/json"], JSON3.write(payload))
+            new_data = JSON3.read(res.body)
+            
+            new_access = String(new_data.access_token)
+            new_expires = time() + Int(get(new_data, :expires_in, 3600))
+            
+            # Save the new token so we don't have to refresh again for another hour
+            save_data = Dict(
+                "status" => "linked",
+                "access_token" => new_access,
+                "refresh_token" => refresh_token,
+                "expires_at" => new_expires,
+                "account" => String(get(data, :account, "Linked Google Account"))
+            )
+            write(TOKEN_FILE, JSON3.write(save_data))
+            println("✅ Token successfully refreshed!")
+            return new_access
+        catch e
+            println("❌ Failed to auto-refresh token: ", e)
+        end
+    end
+    return ""
+end
+
+# ======================================================
+# --- METADATA & PDF INGESTION ENGINE ---
+# ======================================================
+function fetch_unpaywall_pdf(doi::String)
+    url = "https://api.unpaywall.org/v2/$doi?email=test@jucite.com"
+    try
+        response = HTTP.get(url)
+        json_data = JSON3.read(response.body)
+        if haskey(json_data, :best_oa_location) && json_data.best_oa_location !== nothing
+            oa_loc = json_data.best_oa_location
+            if haskey(oa_loc, :url_for_pdf) && oa_loc.url_for_pdf !== nothing
+                return string(oa_loc.url_for_pdf)
+            end
+        end
+    catch e end
+    return ""
+end
+
+function fetch_metadata(doi::String)
+    url = "https://api.crossref.org/works/$doi"
+    println("Fetching data from: ", url)
+    try
+        headers = ["User-Agent" => "JuciteApp/0.1"]
+        response = HTTP.get(url, headers)
+        json_data = JSON3.read(response.body)
+        paper_data = json_data.message
+        
+        title = haskey(paper_data, :title) && !isempty(paper_data.title) ? paper_data.title[1] : "Unknown Title"
+        journal = haskey(paper_data, Symbol("container-title")) && !isempty(paper_data[Symbol("container-title")]) ? paper_data[Symbol("container-title")][1] : "Unknown Journal"
+        year = haskey(paper_data, :issued) && haskey(paper_data.issued, Symbol("date-parts")) ? paper_data.issued[Symbol("date-parts")][1][1] : 0
+        
+        authors = String[]
+        if haskey(paper_data, :author)
+            for a in paper_data.author
+                if haskey(a, :given) && haskey(a, :family)
+                    push!(authors, "$(a.family), $(a.given)")
+                elseif haskey(a, :family)
+                    push!(authors, a.family)
+                end
+            end
+        end
+        
+        pdf_url = ""
+        if haskey(paper_data, :link)
+            for link in paper_data.link
+                if haskey(link, Symbol("content-type")) && link[Symbol("content-type")] == "application/pdf"
+                    pdf_url = link.URL; break
+                end
+            end
+        end
+        
+        if isempty(pdf_url)
+            println("🔍 Checking Unpaywall for PDF...")
+            pdf_url = fetch_unpaywall_pdf(doi)
+        end
+        return (title=title, journal=journal, year=year, doi=doi, authors=authors, pdf_url=pdf_url)
+    catch e
+        println("\n❌ CRASH REPORT: ", e)
+        return nothing
+    end
+end
+
+function download_pdf(url::String, title::String)
+    if isempty(url) return "" end
+    clean_title = replace(title, r"[\"’'\/\\:\*\?<>\|]" => "")
+    clean_title = replace(clean_title, " " => "_")
+    filepath = joinpath(PDF_DIR, "$clean_title.pdf")
+    mkpath(PDF_DIR)
+    
+    println("📥 Downloading PDF: ", url)
+    try
+        # Follow redirects and pretend to be a real browser
+        headers = ["User-Agent" => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"]
+        response = HTTP.get(url, headers, redirect=true)
+        
+        # SMART CHECK: Did the server actually send us a PDF? Or a fake HTML error page?
+        content_type = ""
+        for header in response.headers
+            if lowercase(header.first) == "content-type"
+                content_type = lowercase(header.second)
+                break
+            end
+        end
+        
+        if contains(content_type, "application/pdf") || contains(content_type, "application/octet-stream")
+            open(filepath, "w") do io
+                write(io, response.body)
+            end
+            println("✅ PDF downloaded and verified successfully!")
+            return filepath
+        else
+            println("❌ Download aborted: Server returned HTML/Text instead of a real PDF. (Paywall/Captcha blocked it).")
+            return ""
+        end
+    catch e 
+        println("❌ Download failed: ", e)
+        return "" 
+    end
+end
+
+function save_paper(paper_info, collection_id::Int=0)
+    if paper_info === nothing return end
+    db = get_db() # Uses the WAL lock-free database!
+    pdf_local_path = download_pdf(paper_info.pdf_url, paper_info.title)
+    
+    SQLite.transaction(db) do
+        stmt_paper = SQLite.Stmt(db, "INSERT OR IGNORE INTO papers (title, doi, year, journal, pdf_path) VALUES (?, ?, ?, ?, ?)")
+        SQLite.execute(stmt_paper, (paper_info.title, paper_info.doi, paper_info.year, paper_info.journal, pdf_local_path))
+        
+        cursor_paper = DBInterface.execute(db, "SELECT id FROM papers WHERE doi = ?", (paper_info.doi,))
+        paper_id = first(cursor_paper).id
+        
+        for author_name in paper_info.authors
+            stmt_author = SQLite.Stmt(db, "INSERT OR IGNORE INTO authors (name) VALUES (?)")
+            SQLite.execute(stmt_author, (author_name,))
+            
+            cursor_auth = DBInterface.execute(db, "SELECT id FROM authors WHERE name = ?", (author_name,))
+            author_id = first(cursor_auth).id
+            
+            stmt_link = SQLite.Stmt(db, "INSERT OR IGNORE INTO paper_authors (paper_id, author_id) VALUES (?, ?)")
+            SQLite.execute(stmt_link, (paper_id, author_id))
+        end
+        
+        # Link the paper to the Group Library!
+        if collection_id > 0
+            stmt_cp = SQLite.Stmt(db, "INSERT OR IGNORE INTO collection_papers (collection_id, paper_id) VALUES (?, ?)")
+            SQLite.execute(stmt_cp, (collection_id, paper_id))
+        end
+    end
+    println("💾 Successfully saved paper. (Group ID: $collection_id)")
+end
+
+function get_paper_authors(db, paper_id::Int)
+    cursor = DBInterface.execute(db, "SELECT name FROM authors JOIN paper_authors ON authors.id = paper_authors.author_id WHERE paper_authors.paper_id = ?", (paper_id,))
+    return [row.name for row in cursor]
+end
+
+# ======================================================
+# --- CSL STYLE CATALOG ENGINE ---
+# ======================================================
+function load_or_fetch_style_catalog()
+    if isfile(STYLES_CATALOG_FILE)
+        try return JSON3.read(read(STYLES_CATALOG_FILE, String)) catch e end
+    end
+    
+    println("📥 Generating master catalog of CSL styles...")
+    popular_bases = ["apa", "vancouver", "vancouver-superscript", "vancouver-brackets", "ieee", "nature", "cell", "the-lancet", "american-medical-association", "chicago-author-date", "harvard-cite-them-right", "science", "pnas", "springer-basic", "elsevier-harvard", "frontiers-in-psychology", "plos-one", "biomed-central", "royal-society-of-chemistry", "acm-siggraph"]
+    styles_list = [Dict("name" => b, "title" => titlecase(replace(b, "-" => " "))) for b in popular_bases]
+    write(STYLES_CATALOG_FILE, JSON3.write(styles_list))
+    println("✅ Cached CSL style catalog locally!")
+    return styles_list
+end
+
+function fetch_csl_style(style_name::String)
+    styles_dir = "styles"
+    mkpath(styles_dir)
+    local_path = joinpath(styles_dir, "$style_name.csl")
+    
+    if isfile(local_path) return read(local_path, String) end
+    
+    url_root = "https://raw.githubusercontent.com/citation-style-language/styles/master/$style_name.csl"
+    println("📥 Downloading Style: ", style_name)
+    try
+        res = HTTP.get(url_root; status_exception=false)
+        if res.status == 200
+            csl_xml = String(res.body)
+            write(local_path, csl_xml)
+            return csl_xml
+        end
+    catch e end
+    
+    url_dep = "https://raw.githubusercontent.com/citation-style-language/styles/master/dependent/$style_name.csl"
+    try
+        res = HTTP.get(url_dep; status_exception=false)
+        if res.status == 200
+            csl_xml = String(res.body)
+            write(local_path, csl_xml)
+            return csl_xml
+        end
+    catch e end
+    return ""
+end
+
+# ======================================================
+# --- TRASH & MOVE PAPER ENGINE ---
+# ======================================================
+
+# Helper function to safely extract an integer whether the JSON sent a Number or a String
+function safe_parse_int(val)
+    if val isa Number
+        return Int(val)
+    elseif val isa AbstractString
+        return parse(Int, String(val))
+    else
+        return 0
+    end
+end
+
+function jucite_cors_middleware(handler)
+    return function(req::HTTP.Request)
+        if req.method == "OPTIONS"
+            return HTTP.Response(200, [
+                "Access-Control-Allow-Origin" => "*",
+                "Access-Control-Allow-Methods" => "GET, POST, PUT, DELETE, OPTIONS",
+                "Access-Control-Allow-Headers" => "*",
+                "Access-Control-Allow-Private-Network" => "true"
+            ], "")
+        end
+        res = handler(req)
+        if res isa HTTP.Response
+            HTTP.setheader(res, "Access-Control-Allow-Origin" => "*")
+            HTTP.setheader(res, "Access-Control-Allow-Private-Network" => "true")
+        end
+        return res
+    end
+end
+
+function open_native_window(url::String; width::Int=1200, height::Int=800)
+    if Sys.iswindows()
+        try
+            run(`cmd /c start "" msedge --app=$url --new-window --no-first-run --no-default-browser-check --window-size=$width,$height`, wait=false)
+            return
+        catch
+        end
+        run(`cmd /c start "" "$url"`, wait=false)
+    elseif Sys.isapple()
+        chrome_mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        if isfile(chrome_mac)
+            run(`$chrome_mac --app=$url --new-window --no-first-run --no-default-browser-check --window-size=$width,$height`, wait=false)
+        else
+            run(`open $url`, wait=false)
+        end
+    else
+        for browser in ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"]
+            if Sys.which(browser) !== nothing
+                run(`$browser --app=$url --new-window --no-first-run --no-default-browser-check --class=juCite --window-size=$width,$height`, wait=false)
+                return
+            end
+        end
+        run(`xdg-open $url`, wait=false)
+    end
+end
+
+const ROUTES_REGISTERED = Ref(false)
+
+function register_routes!()
+# ======================================================
+# --- GOOGLE DRIVE CLOUD SYNC API ---
+# ======================================================
+
+@route ["OPTIONS"] "/api/sync/drive" function(req::HTTP.Request)
+    return HTTP.Response(200, [
+        "Access-Control-Allow-Origin" => "*",
+        "Access-Control-Allow-Methods" => "GET, OPTIONS",
+        "Access-Control-Allow-Headers" => "*"
+    ], "")
 end
 
 # --- MAIN COLLABORATIVE SYNC ENDPOINT ---
@@ -523,82 +846,6 @@ end
     end
 end
 
-# ======================================================
-# --- GOOGLE DRIVE OAUTH2 LINKAGE ENGINE ---
-# ======================================================
-
-const TOKEN_FILE = "google_tokens.json"
-
-# ======================================================
-# --- LOAD CREDENTIALS SAFELY FROM SECRETS.JSON ---
-# ======================================================
-
-const SECRETS_FILE = "secrets.json"
-
-function get_oauth_credentials()
-    if isfile(SECRETS_FILE)
-        try
-            data = JSON3.read(read(SECRETS_FILE, String))
-            return (String(data.client_id), String(data.client_secret))
-        catch e
-            println("⚠️ Error reading secrets.json")
-        end
-    end
-    # Fallback if file doesn't exist
-    return ("HIDDEN_FOR_GITHUB", "HIDDEN_FOR_GITHUB")
-end
-
-const (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET) = get_oauth_credentials()
-
-# 1. NEW BACKGROUND REFRESHER ENGINE
-function get_valid_access_token()
-    if !isfile(TOKEN_FILE) return "" end
-    
-    data = JSON3.read(read(TOKEN_FILE, String))
-    access_token = haskey(data, :access_token) ? String(data.access_token) : ""
-    refresh_token = haskey(data, :refresh_token) ? String(data.refresh_token) : ""
-    expires_at = haskey(data, :expires_at) ? Float64(data.expires_at) : 0.0
-    
-    # If the token is still valid for at least 60 more seconds, use it!
-    if time() < (expires_at - 60)
-        return access_token
-    end
-    
-    # If it expired, silently fetch a new one using the Refresh Token!
-    if !isempty(refresh_token)
-        println("🔄 Access Token expired. Auto-refreshing silently in background...")
-        url = "https://oauth2.googleapis.com/token"
-        payload = Dict(
-            "client_id" => GOOGLE_CLIENT_ID,
-            "client_secret" => GOOGLE_CLIENT_SECRET,
-            "refresh_token" => refresh_token,
-            "grant_type" => "refresh_token"
-        )
-        try
-            res = HTTP.post(url, ["Content-Type" => "application/json"], JSON3.write(payload))
-            new_data = JSON3.read(res.body)
-            
-            new_access = String(new_data.access_token)
-            new_expires = time() + Int(get(new_data, :expires_in, 3600))
-            
-            # Save the new token so we don't have to refresh again for another hour
-            save_data = Dict(
-                "status" => "linked",
-                "access_token" => new_access,
-                "refresh_token" => refresh_token,
-                "expires_at" => new_expires,
-                "account" => String(get(data, :account, "Linked Google Account"))
-            )
-            write(TOKEN_FILE, JSON3.write(save_data))
-            println("✅ Token successfully refreshed!")
-            return new_access
-        catch e
-            println("❌ Failed to auto-refresh token: ", e)
-        end
-    end
-    return ""
-end
-
 @get "/api/sync/status" function(req::HTTP.Request)
     headers = ["Access-Control-Allow-Origin" => "*", "Content-Type" => "application/json"]
     if isfile(TOKEN_FILE)
@@ -675,204 +922,6 @@ end
     if isfile(TOKEN_FILE) rm(TOKEN_FILE, force=true) end
     println("🔓 Google Drive Account Unlinked.")
     return HTTP.Response(200, headers, "{\"status\": \"unlinked\"}")
-end
-
-# ======================================================
-# --- METADATA & PDF INGESTION ENGINE ---
-# ======================================================
-function fetch_unpaywall_pdf(doi::String)
-    url = "https://api.unpaywall.org/v2/$doi?email=test@jucite.com"
-    try
-        response = HTTP.get(url)
-        json_data = JSON3.read(response.body)
-        if haskey(json_data, :best_oa_location) && json_data.best_oa_location !== nothing
-            oa_loc = json_data.best_oa_location
-            if haskey(oa_loc, :url_for_pdf) && oa_loc.url_for_pdf !== nothing
-                return string(oa_loc.url_for_pdf)
-            end
-        end
-    catch e end
-    return ""
-end
-
-function fetch_metadata(doi::String)
-    url = "https://api.crossref.org/works/$doi"
-    println("Fetching data from: ", url)
-    try
-        headers = ["User-Agent" => "JuciteApp/0.1"]
-        response = HTTP.get(url, headers)
-        json_data = JSON3.read(response.body)
-        paper_data = json_data.message
-        
-        title = haskey(paper_data, :title) && !isempty(paper_data.title) ? paper_data.title[1] : "Unknown Title"
-        journal = haskey(paper_data, Symbol("container-title")) && !isempty(paper_data[Symbol("container-title")]) ? paper_data[Symbol("container-title")][1] : "Unknown Journal"
-        year = haskey(paper_data, :issued) && haskey(paper_data.issued, Symbol("date-parts")) ? paper_data.issued[Symbol("date-parts")][1][1] : 0
-        
-        authors = String[]
-        if haskey(paper_data, :author)
-            for a in paper_data.author
-                if haskey(a, :given) && haskey(a, :family)
-                    push!(authors, "$(a.family), $(a.given)")
-                elseif haskey(a, :family)
-                    push!(authors, a.family)
-                end
-            end
-        end
-        
-        pdf_url = ""
-        if haskey(paper_data, :link)
-            for link in paper_data.link
-                if haskey(link, Symbol("content-type")) && link[Symbol("content-type")] == "application/pdf"
-                    pdf_url = link.URL; break
-                end
-            end
-        end
-        
-        if isempty(pdf_url)
-            println("🔍 Checking Unpaywall for PDF...")
-            pdf_url = fetch_unpaywall_pdf(doi)
-        end
-        return (title=title, journal=journal, year=year, doi=doi, authors=authors, pdf_url=pdf_url)
-    catch e
-        println("\n❌ CRASH REPORT: ", e)
-        return nothing
-    end
-end
-
-function download_pdf(url::String, title::String)
-    if isempty(url) return "" end
-    clean_title = replace(title, r"[\"’'\/\\:\*\?<>\|]" => "")
-    clean_title = replace(clean_title, " " => "_")
-    filepath = joinpath(PDF_DIR, "$clean_title.pdf")
-    mkpath(PDF_DIR)
-    
-    println("📥 Downloading PDF: ", url)
-    try
-        # Follow redirects and pretend to be a real browser
-        headers = ["User-Agent" => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"]
-        response = HTTP.get(url, headers, redirect=true)
-        
-        # SMART CHECK: Did the server actually send us a PDF? Or a fake HTML error page?
-        content_type = ""
-        for header in response.headers
-            if lowercase(header.first) == "content-type"
-                content_type = lowercase(header.second)
-                break
-            end
-        end
-        
-        if contains(content_type, "application/pdf") || contains(content_type, "application/octet-stream")
-            open(filepath, "w") do io
-                write(io, response.body)
-            end
-            println("✅ PDF downloaded and verified successfully!")
-            return filepath
-        else
-            println("❌ Download aborted: Server returned HTML/Text instead of a real PDF. (Paywall/Captcha blocked it).")
-            return ""
-        end
-    catch e 
-        println("❌ Download failed: ", e)
-        return "" 
-    end
-end
-
-function save_paper(paper_info, collection_id::Int=0)
-    if paper_info === nothing return end
-    db = get_db() # Uses the WAL lock-free database!
-    pdf_local_path = download_pdf(paper_info.pdf_url, paper_info.title)
-    
-    SQLite.transaction(db) do
-        stmt_paper = SQLite.Stmt(db, "INSERT OR IGNORE INTO papers (title, doi, year, journal, pdf_path) VALUES (?, ?, ?, ?, ?)")
-        SQLite.execute(stmt_paper, (paper_info.title, paper_info.doi, paper_info.year, paper_info.journal, pdf_local_path))
-        
-        cursor_paper = DBInterface.execute(db, "SELECT id FROM papers WHERE doi = ?", (paper_info.doi,))
-        paper_id = first(cursor_paper).id
-        
-        for author_name in paper_info.authors
-            stmt_author = SQLite.Stmt(db, "INSERT OR IGNORE INTO authors (name) VALUES (?)")
-            SQLite.execute(stmt_author, (author_name,))
-            
-            cursor_auth = DBInterface.execute(db, "SELECT id FROM authors WHERE name = ?", (author_name,))
-            author_id = first(cursor_auth).id
-            
-            stmt_link = SQLite.Stmt(db, "INSERT OR IGNORE INTO paper_authors (paper_id, author_id) VALUES (?, ?)")
-            SQLite.execute(stmt_link, (paper_id, author_id))
-        end
-        
-        # Link the paper to the Group Library!
-        if collection_id > 0
-            stmt_cp = SQLite.Stmt(db, "INSERT OR IGNORE INTO collection_papers (collection_id, paper_id) VALUES (?, ?)")
-            SQLite.execute(stmt_cp, (collection_id, paper_id))
-        end
-    end
-    println("💾 Successfully saved paper. (Group ID: $collection_id)")
-end
-
-function get_paper_authors(db, paper_id::Int)
-    cursor = DBInterface.execute(db, "SELECT name FROM authors JOIN paper_authors ON authors.id = paper_authors.author_id WHERE paper_authors.paper_id = ?", (paper_id,))
-    return [row.name for row in cursor]
-end
-
-# ======================================================
-# --- CSL STYLE CATALOG ENGINE ---
-# ======================================================
-function load_or_fetch_style_catalog()
-    if isfile(STYLES_CATALOG_FILE)
-        try return JSON3.read(read(STYLES_CATALOG_FILE, String)) catch e end
-    end
-    
-    println("📥 Generating master catalog of CSL styles...")
-    popular_bases = ["apa", "vancouver", "vancouver-superscript", "vancouver-brackets", "ieee", "nature", "cell", "the-lancet", "american-medical-association", "chicago-author-date", "harvard-cite-them-right", "science", "pnas", "springer-basic", "elsevier-harvard", "frontiers-in-psychology", "plos-one", "biomed-central", "royal-society-of-chemistry", "acm-siggraph"]
-    styles_list = [Dict("name" => b, "title" => titlecase(replace(b, "-" => " "))) for b in popular_bases]
-    write(STYLES_CATALOG_FILE, JSON3.write(styles_list))
-    println("✅ Cached CSL style catalog locally!")
-    return styles_list
-end
-
-function fetch_csl_style(style_name::String)
-    styles_dir = "styles"
-    mkpath(styles_dir)
-    local_path = joinpath(styles_dir, "$style_name.csl")
-    
-    if isfile(local_path) return read(local_path, String) end
-    
-    url_root = "https://raw.githubusercontent.com/citation-style-language/styles/master/$style_name.csl"
-    println("📥 Downloading Style: ", style_name)
-    try
-        res = HTTP.get(url_root; status_exception=false)
-        if res.status == 200
-            csl_xml = String(res.body)
-            write(local_path, csl_xml)
-            return csl_xml
-        end
-    catch e end
-    
-    url_dep = "https://raw.githubusercontent.com/citation-style-language/styles/master/dependent/$style_name.csl"
-    try
-        res = HTTP.get(url_dep; status_exception=false)
-        if res.status == 200
-            csl_xml = String(res.body)
-            write(local_path, csl_xml)
-            return csl_xml
-        end
-    catch e end
-    return ""
-end
-
-# ======================================================
-# --- TRASH & MOVE PAPER ENGINE ---
-# ======================================================
-
-# Helper function to safely extract an integer whether the JSON sent a Number or a String
-function safe_parse_int(val)
-    if val isa Number
-        return Int(val)
-    elseif val isa AbstractString
-        return parse(Int, String(val))
-    else
-        return 0
-    end
 end
 
 @route ["OPTIONS"] "/api/trash" function(req::HTTP.Request)
@@ -1363,51 +1412,56 @@ end
         return HTTP.Response(500, headers, "{\"error\": \"Failed to fetch members.\"}")
     end
 end
+end
 
-function open_native_window(url::String; width::Int=1200, height::Int=800)
-    profile_dir = joinpath(homedir(), "Jucite_Workspace", "window_profile")
-    mkpath(profile_dir)
-    if Sys.iswindows()
-        try
-            run(`cmd /c start "" msedge --app=$url --user-data-dir=$profile_dir --window-size=$width,$height`, wait=false)
-            return
-        catch
-        end
-        run(`cmd /c start "" "$url"`, wait=false)
-    elseif Sys.isapple()
-        chrome_mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-        if isfile(chrome_mac)
-            run(`$chrome_mac --app=$url --user-data-dir=$profile_dir --window-size=$width,$height`, wait=false)
-        else
-            run(`open $url`, wait=false)
-        end
-    else
-        for browser in ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"]
-            if Sys.which(browser) !== nothing
-                run(`$browser --app=$url --user-data-dir=$profile_dir --class=juCite --window-size=$width,$height`, wait=false)
-                return
-            end
-        end
-        run(`xdg-open $url`, wait=false)
+function ensure_routes!()
+    if !ROUTES_REGISTERED[]
+        register_routes!()
+        ROUTES_REGISTERED[] = true
     end
 end
 
+
 function launch_desktop_app()
-    println("🚀 Starting juCite Core Engine on port 8080...")
+    println("🚀 Starting juCite Core Engine on http://127.0.0.1:8080 ...")
     init_db()
+    ensure_routes!()
     load_or_fetch_style_catalog()
-    
+
+    server_err = Ref{Any}(nothing)
     @async begin
         try
-            serve(port=8080, cors=true, access_log=nothing)
-        catch
+            serve(host="127.0.0.1", port=8080, show_banner=false, access_log=nothing, middleware=[jucite_cors_middleware])
+        catch e
+            server_err[] = e
+            println("❌ Server error: ", sprint(showerror, e, catch_backtrace()))
         end
     end
-    sleep(1.5)
-    
+
+    # Wait until port 8080 is actually accepting HTTP requests
+    ready = false
+    for _ in 1:180
+        try
+            conn = Sockets.connect("127.0.0.1", 8080)
+            close(conn)
+            ready = true
+            break
+        catch
+        end
+        if server_err[] !== nothing
+            break
+        end
+        sleep(0.5)
+    end
+
+    if !ready
+        println("❌ Local server did not start on port 8080.")
+        return
+    end
+
     println("🖥️ Launching juCite Reference Manager Window...")
     open_native_window("http://127.0.0.1:8080/"; width=1200, height=800)
-    
+
     println("✅ juCite Reference Manager is running!")
     while true
         sleep(3600)
@@ -1418,12 +1472,12 @@ Base.@ccallable function julia_main()::Cint
     try
         user_workspace = joinpath(homedir(), "Jucite_Workspace")
         mkpath(user_workspace)
-        
+
         exe_src = joinpath(Sys.BINDIR, "src")
         opt_src = "/opt/jucite/bin/src"
         bundled_src = isdir(exe_src) ? exe_src : (isdir(opt_src) ? opt_src : joinpath(pwd(), "src"))
         target_src = joinpath(user_workspace, "src")
-        
+
         if isdir(bundled_src) && abspath(bundled_src) != abspath(target_src)
             if isdir(target_src)
                 try run(`chmod -R u+w $target_src`) catch end
@@ -1431,11 +1485,11 @@ Base.@ccallable function julia_main()::Cint
             cp(bundled_src, target_src; force=true)
             try run(`chmod -R u+w $target_src`) catch end
         end
-        
+
         cd(user_workspace)
         launch_desktop_app()
     catch e
-        println("❌ Startup Error: ", e)
+        println("❌ Startup Error: ", sprint(showerror, e, catch_backtrace()))
     end
     return 0
 end
