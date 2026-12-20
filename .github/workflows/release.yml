@@ -72,10 +72,11 @@ jobs:
           cp "$ICON_FILE" pkg_root/usr/share/pixmaps/jucite.png
           cp "$ICON_FILE" pkg_root/usr/share/icons/hicolor/256x256/apps/jucite.png
 
-          printf '#!/bin/sh\nexport JULIA_DEPOT_PATH="/opt/jucite/share/julia"\ncd "/opt/jucite/bin"\nexec "./Jucite" "$@"\n' > pkg_root/usr/bin/jucite
+          printf '#!/bin/sh\nmkdir -p "$HOME/Jucite_Workspace/julia_depot"
+export JULIA_DEPOT_PATH="$HOME/Jucite_Workspace/julia_depot:/opt/jucite/share/julia"\ncd "/opt/jucite/bin"\nexec "./Jucite" "$@"\n' > pkg_root/usr/bin/jucite
           chmod +x pkg_root/usr/bin/jucite
 
-          printf '[Desktop Entry]\nName=juCite\nComment=Citations, Simplified\nExec=/usr/bin/jucite\nIcon=jucite\nTerminal=false\nType=Application\nCategories=Education;Science;Office;\nStartupWMClass=juCite\n' > pkg_root/usr/share/applications/jucite.desktop
+          printf '[Desktop Entry]\nName=juCite\nComment=Citations, Simplified\nExec=/usr/bin/jucite\nIcon=jucite\nTerminal=false\nType=Application\nCategories=Science;\nStartupWMClass=juCite\n' > pkg_root/usr/share/applications/jucite.desktop
           chmod +x pkg_root/usr/share/applications/jucite.desktop
 
           cat << 'METAINFO' > pkg_root/usr/share/metainfo/jucite.appdata.xml
@@ -99,7 +100,9 @@ jobs:
 
           dpkg-deb --build pkg_root juCite-Linux-amd64.deb
 
-          fpm -s dir -t rpm -n jucite -v "${VER}" --architecture x86_64 \
+          printf '#!/bin/sh\nupdate-desktop-database /usr/share/applications 2>/dev/null || true\ngtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true\n' > after_install.sh
+          chmod +x after_install.sh
+          fpm -s dir -t rpm --after-install after_install.sh -n jucite -v "${VER}" --architecture x86_64 \
               --url "https://rectopress.com/" \
               --license "MIT" \
               --vendor "RectoPress" \
@@ -111,7 +114,8 @@ jobs:
           chmod -R 755 AppDir/usr
           cp "$ICON_FILE" AppDir/jucite.png
           cp "$ICON_FILE" AppDir/.DirIcon
-          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "${0}")")"\nexport JULIA_DEPOT_PATH="$HERE/usr/share/julia"\ncd "$HERE/usr/bin"\nexec "./Jucite" "$@"\n' > AppDir/AppRun
+          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "${0}")")"\nmkdir -p "$HOME/Jucite_Workspace/julia_depot"
+export JULIA_DEPOT_PATH="$HOME/Jucite_Workspace/julia_depot:$HERE/usr/share/julia"\ncd "$HERE/usr/bin"\nexec "./Jucite" "$@"\n' > AppDir/AppRun
           chmod +x AppDir/AppRun
           printf '[Desktop Entry]\nName=juCite\nExec=Jucite\nIcon=jucite\nType=Application\nCategories=Education;Science;\n' > AppDir/Jucite.desktop
           wget -q "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage"
@@ -234,7 +238,8 @@ jobs:
           sips -s format png -z 1024 1024 "$ICON_SRC" --out AppIcon.iconset/icon_512x512@2x.png || true
           iconutil -c icns AppIcon.iconset -o "dmg_root/juCite.app/Contents/Resources/AppIcon.icns" || cp "$ICON_SRC" "dmg_root/juCite.app/Contents/Resources/AppIcon.icns"
 
-          printf '#!/bin/bash\nDIR="$(cd "$(dirname "$0")/../Resources/bin" && pwd)"\nexport JULIA_DEPOT_PATH="$(cd "$(dirname "$0")/../Resources/share/julia" && pwd)"\ncd "$DIR"\nexec "./Jucite"\n' > "dmg_root/juCite.app/Contents/MacOS/Jucite"
+          printf '#!/bin/bash\nDIR="$(cd "$(dirname "$0")/../Resources/bin" && pwd)"\nmkdir -p "$HOME/Jucite_Workspace/julia_depot"
+export JULIA_DEPOT_PATH="$HOME/Jucite_Workspace/julia_depot:$(cd "$(dirname "$0")/../Resources/share/julia" && pwd)"\ncd "$DIR"\nexec "./Jucite"\n' > "dmg_root/juCite.app/Contents/MacOS/Jucite"
           chmod +x "dmg_root/juCite.app/Contents/MacOS/Jucite"
 
           cat << PLIST > "dmg_root/juCite.app/Contents/Info.plist"

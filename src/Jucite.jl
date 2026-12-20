@@ -1431,7 +1431,7 @@ function launch_desktop_app()
     server_err = Ref{Any}(nothing)
     @async begin
         try
-            serve(host="127.0.0.1", port=8080, show_banner=false, access_log=nothing, middleware=[jucite_cors_middleware])
+            serve(host="127.0.0.1", port=8080, show_banner=false, docs=false, metrics=false, access_log=nothing, middleware=[jucite_cors_middleware])
         catch e
             server_err[] = e
             println("❌ Server error: ", sprint(showerror, e, catch_backtrace()))
