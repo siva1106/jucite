@@ -7,7 +7,7 @@ write("Project.toml", """
 name = "Jucite"
 uuid = "d4e8a1b2-9c3f-4a5e-8b7d-2f1e3c4b5a6d"
 authors = ["RectoPress"]
-version = "1.0.14"
+version = "1.0.15"
 """)
 
 pkgs = [
