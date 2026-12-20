@@ -10,8 +10,27 @@ permissions:
   contents: write
 
 jobs:
+  # 0. CREATE DRAFT RELEASE FIRST (0 MB Actions Artifact quota used!)
+  prepare-release:
+    name: Create Draft Release
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Create Draft Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "${{ github.ref_name }}" \
+              --repo "${{ github.repository }}" \
+              --draft \
+              --title "juCite ${{ github.ref_name }}" \
+              --notes "juCite standalone installers for Linux (.rpm, .deb, .AppImage), Windows (.exe), and macOS (.dmg)."
+          fi
+
+  # 1. LINUX (.deb, .rpm, .AppImage)
   build-linux:
     name: Build Linux (.deb, .rpm, .AppImage)
+    needs: prepare-release
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -32,8 +51,10 @@ jobs:
       - name: Compile juCite Standalone
         run: julia build.jl
 
-      - name: Build Native Ubuntu (.deb) and Fedora (.rpm) Installers with Official Icon & AppStream XML
+      - name: Build Native Ubuntu (.deb), Fedora (.rpm), and .AppImage
         run: |
+          VER="${{ github.ref_name }}"
+          VER="${VER#v}"
           mkdir -p pkg_root/DEBIAN
           mkdir -p pkg_root/opt/jucite
           mkdir -p pkg_root/usr/share/applications
@@ -54,20 +75,19 @@ jobs:
           printf '#!/bin/sh\nexport JULIA_DEPOT_PATH="/opt/jucite/share/julia"\ncd "/opt/jucite/bin"\nexec "./Jucite" "$@"\n' > pkg_root/usr/bin/jucite
           chmod +x pkg_root/usr/bin/jucite
 
-          printf '[Desktop Entry]\nName=juCite Reference Manager\nComment=Citations, Simplified - Academic Reference Manager\nExec=/usr/bin/jucite\nIcon=jucite\nTerminal=false\nType=Application\nCategories=Education;Science;Office;\nStartupWMClass=juCite\n' > pkg_root/usr/share/applications/jucite.desktop
+          printf '[Desktop Entry]\nName=juCite\nComment=Citations, Simplified\nExec=/usr/bin/jucite\nIcon=jucite\nTerminal=false\nType=Application\nCategories=Education;Science;Office;\nStartupWMClass=juCite\n' > pkg_root/usr/share/applications/jucite.desktop
           chmod +x pkg_root/usr/share/applications/jucite.desktop
 
-          # Add Fedora/GNOME AppStream MetaInfo XML so GNOME Software shows full details & icon!
           cat << 'METAINFO' > pkg_root/usr/share/metainfo/jucite.appdata.xml
           <?xml version="1.0" encoding="UTF-8"?>
           <component type="desktop-application">
             <id>jucite.desktop</id>
             <metadata_license>CC0-1.0</metadata_license>
             <project_license>MIT</project_license>
-            <name>juCite Reference Manager</name>
-            <summary>Citations, Simplified - Academic Reference Manager</summary>
+            <name>juCite</name>
+            <summary>Citations, Simplified</summary>
             <description>
-              <p>juCite is a modern research tool that helps you collect, organize, and analyze research and share it in a variety of ways across 10,000+ citation styles.</p>
+              <p>juCite is a modern research tool that helps you collect, organize, and analyze research and share it across 10,000+ citation styles.</p>
             </description>
             <launchable type="desktop-id">jucite.desktop</launchable>
             <url type="homepage">https://rectopress.com/</url>
@@ -75,15 +95,15 @@ jobs:
           </component>
           METAINFO
 
-          printf 'Package: jucite\nVersion: 1.0.12\nSection: science\nPriority: optional\nArchitecture: amd64\nMaintainer: RectoPress <rectopress@gmail.com>\nHomepage: https://rectopress.com/\nDescription: juCite Reference Manager - Academic Reference and Citation Suite\n' > pkg_root/DEBIAN/control
+          printf "Package: jucite\nVersion: ${VER}\nSection: science\nPriority: optional\nArchitecture: amd64\nMaintainer: RectoPress <rectopress@gmail.com>\nHomepage: https://rectopress.com/\nDescription: juCite - Academic Reference and Citation Suite\n" > pkg_root/DEBIAN/control
 
           dpkg-deb --build pkg_root juCite-Linux-amd64.deb
 
-          fpm -s dir -t rpm -n jucite -v 1.0.12 --architecture x86_64 \
+          fpm -s dir -t rpm -n jucite -v "${VER}" --architecture x86_64 \
               --url "https://rectopress.com/" \
               --license "MIT" \
               --vendor "RectoPress" \
-              --description "juCite Reference Manager - Academic Reference and Citation Suite" \
+              --description "juCite - Academic Reference and Citation Suite" \
               -p juCite-Linux-x86_64.rpm -C pkg_root opt usr
 
           mkdir -p AppDir/usr
@@ -93,22 +113,25 @@ jobs:
           cp "$ICON_FILE" AppDir/.DirIcon
           printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "${0}")")"\nexport JULIA_DEPOT_PATH="$HERE/usr/share/julia"\ncd "$HERE/usr/bin"\nexec "./Jucite" "$@"\n' > AppDir/AppRun
           chmod +x AppDir/AppRun
-          printf '[Desktop Entry]\nName=juCite Reference Manager\nExec=Jucite\nIcon=jucite\nType=Application\nCategories=Education;Science;\n' > AppDir/Jucite.desktop
+          printf '[Desktop Entry]\nName=juCite\nExec=Jucite\nIcon=jucite\nType=Application\nCategories=Education;Science;\n' > AppDir/Jucite.desktop
           wget -q "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage"
           chmod +x appimagetool-x86_64.AppImage
           ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run AppDir Jucite-Linux-x86_64.AppImage
 
-      - name: Save Linux Installers Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Jucite-Linux-Installers
-          path: |
-            juCite-Linux-x86_64.rpm
-            juCite-Linux-amd64.deb
-            Jucite-Linux-x86_64.AppImage
+      - name: Upload Linux Installers Straight to Draft Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.ref_name }}" \
+            juCite-Linux-x86_64.rpm \
+            juCite-Linux-amd64.deb \
+            Jucite-Linux-x86_64.AppImage \
+            --clobber --repo "${{ github.repository }}"
 
+  # 2. WINDOWS (.exe)
   build-windows:
     name: Build Windows (.exe with Icon)
+    needs: prepare-release
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -126,6 +149,7 @@ jobs:
       - name: Convert PNG Icon to Windows .ICO and Build Setup.exe
         shell: pwsh
         run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v')
           pip install pillow
           python -c "from PIL import Image; import os; p = 'src/assets/icon.png' if os.path.exists('src/assets/icon.png') else 'src/assets/logo.png'; img = Image.open(p).convert('RGBA'); img.save('JuciteApp/bin/jucite.ico', format='ICO', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
 
@@ -134,12 +158,12 @@ jobs:
 
           $iss = @"
           [Setup]
-          AppName=juCite Reference Manager
-          AppVersion=1.0.12
+          AppName=juCite
+          AppVersion=$ver
           AppPublisher=RectoPress
           AppPublisherURL=https://rectopress.com/
           DefaultDirName={autopf}\juCite
-          DefaultGroupName=juCite Reference Manager
+          DefaultGroupName=juCite
           SetupIconFile=JuciteApp\bin\jucite.ico
           UninstallDisplayIcon={app}\bin\jucite.ico
           OutputDir=.
@@ -152,23 +176,25 @@ jobs:
           Source: "JuciteApp\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
           [Icons]
-          Name: "{group}\juCite Reference Manager"; Filename: "{app}\bin\juCite-GUI.vbs"; IconFilename: "{app}\bin\jucite.ico"
-          Name: "{autodesktop}\juCite Reference Manager"; Filename: "{app}\bin\juCite-GUI.vbs"; IconFilename: "{app}\bin\jucite.ico"
+          Name: "{group}\juCite"; Filename: "{app}\bin\juCite-GUI.vbs"; IconFilename: "{app}\bin\jucite.ico"
+          Name: "{autodesktop}\juCite"; Filename: "{app}\bin\juCite-GUI.vbs"; IconFilename: "{app}\bin\jucite.ico"
 
           [Run]
-          Filename: "{app}\bin\juCite-GUI.vbs"; Description: "Launch juCite Reference Manager"; Flags: nowait postinstall skipifsilent shellexec
+          Filename: "{app}\bin\juCite-GUI.vbs"; Description: "Launch juCite"; Flags: nowait postinstall skipifsilent shellexec
           "@
           $iss | Out-File -Encoding ASCII installer.iss
           iscc installer.iss
 
-      - name: Save Windows Installer Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Jucite-Windows-EXE
-          path: Jucite-Windows-Setup.exe
+      - name: Upload Windows Installer Straight to Draft Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.ref_name }}" Jucite-Windows-Setup.exe --clobber --repo "${{ github.repository }}"
 
+  # 3. MACOS (.dmg)
   build-macos:
     name: Build macOS (.dmg with Icon)
+    needs: prepare-release
     runs-on: macos-latest
     timeout-minutes: 45
     continue-on-error: true
@@ -186,6 +212,8 @@ jobs:
 
       - name: Package as Native macOS .dmg with Official Icon
         run: |
+          VER="${{ github.ref_name }}"
+          VER="${VER#v}"
           mkdir -p "dmg_root/juCite.app/Contents/MacOS"
           mkdir -p "dmg_root/juCite.app/Contents/Resources"
           cp -r JuciteApp/* "dmg_root/juCite.app/Contents/Resources/"
@@ -209,7 +237,7 @@ jobs:
           printf '#!/bin/bash\nDIR="$(cd "$(dirname "$0")/../Resources/bin" && pwd)"\nexport JULIA_DEPOT_PATH="$(cd "$(dirname "$0")/../Resources/share/julia" && pwd)"\ncd "$DIR"\nexec "./Jucite"\n' > "dmg_root/juCite.app/Contents/MacOS/Jucite"
           chmod +x "dmg_root/juCite.app/Contents/MacOS/Jucite"
 
-          cat << 'PLIST' > "dmg_root/juCite.app/Contents/Info.plist"
+          cat << PLIST > "dmg_root/juCite.app/Contents/Info.plist"
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -221,9 +249,9 @@ jobs:
               <key>CFBundleIdentifier</key>
               <string>com.rectopress.jucite</string>
               <key>CFBundleName</key>
-              <string>juCite Reference Manager</string>
+              <string>juCite</string>
               <key>CFBundleVersion</key>
-              <string>1.0.12</string>
+              <string>${VER}</string>
               <key>CFBundlePackageType</key>
               <string>APPL</string>
           </dict>
@@ -231,30 +259,23 @@ jobs:
           PLIST
 
           ln -s /Applications dmg_root/Applications
-          hdiutil create -volname "juCite Reference Manager" -srcfolder "dmg_root" -ov -format UDZO Jucite-macOS.dmg
+          hdiutil create -volname "juCite" -srcfolder "dmg_root" -ov -format UDZO Jucite-macOS.dmg
 
-      - name: Save macOS Installer Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Jucite-macOS-DMG
-          path: Jucite-macOS.dmg
+      - name: Upload macOS Installer Straight to Draft Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.ref_name }}" Jucite-macOS.dmg --clobber --repo "${{ github.repository }}"
 
+  # 4. FLIP DRAFT RELEASE LIVE ONCE ALL JOBS FINISH
   publish-release:
-    name: Publish Installers to Release
-    needs: [build-linux, build-windows, build-macos]
-    if: always()
+    name: Publish Release
+    needs: [prepare-release, build-linux, build-windows, build-macos]
+    if: always() && needs.prepare-release.result == 'success'
     runs-on: ubuntu-22.04
     steps:
-      - name: Download All Compiled Installers
-        uses: actions/download-artifact@v4
-        with:
-          path: release_files
-          merge-multiple: true
-
-      - name: Publish Single Release with All OS Installers
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: "juCite Reference Manager ${{ github.ref_name }} (Windows .exe, Fedora .rpm, Ubuntu .deb, macOS .dmg)"
-          files: |
-            release_files/*
+      - name: Publish Draft Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit "${{ github.ref_name }}" --draft=false --repo "${{ github.repository }}"
